@@ -14,12 +14,15 @@ from yt_dlp import YoutubeDL
 
 from ks_bot.logging_config import get_logger
 
-__all__ = ['FFMPEG_BEFORE_ARGS', 'TrackInfo', 'get_youtube', 'get_youtube_info', 'is_valid_url', 'search_youtube']
+__all__ = ['FFMPEG_BEFORE_ARGS', 'TrackInfo', 'get_youtube', 'get_youtube_info', 'is_allowed_url', 'is_valid_url', 'search_youtube']
 
 logger = get_logger(__name__)
 
 # 스트리밍 URL이 끊겼을 때 FFmpeg가 재접속하도록 하는 옵션.
 FFMPEG_BEFORE_ARGS = '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5'
+
+# yt-dlp에 넘길 수 있는 호스트. 임의 URL(내부망 등)을 서버가 대신 요청하지 않도록 제한한다.
+_ALLOWED_HOSTS = frozenset({'www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'})
 
 _YDL_OPTIONS = {
     'format': 'bestaudio/best',
@@ -65,6 +68,15 @@ async def is_valid_url(input_string: str) -> bool:
         return False
 
 
+def is_allowed_url(url: str) -> bool:
+    """http(s) 스킴이고 호스트가 허용 목록에 있는 URL인지 판단한다."""
+    try:
+        result = urlparse(url)
+        return result.scheme in ('http', 'https') and result.hostname in _ALLOWED_HOSTS
+    except ValueError:
+        return False
+
+
 def _extract_info(url: str) -> dict:
     with YoutubeDL(_YDL_OPTIONS) as ydl:
         return ydl.extract_info(url, download=False) or {}
@@ -92,7 +104,13 @@ async def search_youtube(query: str, max_results: int = 1) -> str:
 
 async def get_youtube(url_or_query: str) -> TrackInfo:
     """URL이면 바로, 검색어면 검색 후 트랙 정보를 반환한다."""
-    url = url_or_query if await is_valid_url(url_or_query) else await search_youtube(url_or_query)
+    if await is_valid_url(url_or_query):
+        if not is_allowed_url(url_or_query):
+            logger.warning('허용되지 않은 호스트의 URL입니다. input=%s', url_or_query)
+            return TrackInfo()
+        url = url_or_query
+    else:
+        url = await search_youtube(url_or_query)
     if not url:
         logger.warning('재생할 수 있는 URL을 찾지 못했습니다. input=%s', url_or_query)
         return TrackInfo()

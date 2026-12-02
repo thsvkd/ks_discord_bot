@@ -52,6 +52,32 @@ class TestGetYoutube:
         info = await get_youtube('https://www.youtube.com/watch?v=abc')
         assert info.title == '신호등'
 
+    @pytest.mark.parametrize(
+        'value',
+        [
+            'http://169.254.169.254/latest/meta-data',
+            'https://example.com/video.mp4',
+            'https://youtube.com@evil.example.com/watch?v=abc',
+            'https://www.youtube.com.evil.example.com/watch?v=abc',
+        ],
+    )
+    async def test_disallowed_host_is_rejected(self, monkeypatch, value: str):
+        monkeypatch.setattr(youtube, '_extract_info', lambda url: pytest.fail('허용되지 않은 호스트는 yt-dlp에 넘기면 안 된다.'))
+        monkeypatch.setattr(youtube, '_search_first_video_url', lambda *a: pytest.fail('URL 입력에는 검색을 하면 안 된다.'))
+
+        info = await get_youtube(value)
+        assert info.is_playable is False
+
+    @pytest.mark.parametrize(
+        'value',
+        ['https://youtube.com/watch?v=abc', 'https://m.youtube.com/watch?v=abc', 'https://music.youtube.com/watch?v=abc', 'https://youtu.be/abc'],
+    )
+    async def test_allowed_hosts_pass(self, monkeypatch, value: str):
+        monkeypatch.setattr(youtube, '_extract_info', lambda url: _YDL_INFO)
+
+        info = await get_youtube(value)
+        assert info.is_playable is True
+
     async def test_query_input_searches_first(self, monkeypatch):
         monkeypatch.setattr(youtube, '_search_first_video_url', lambda query, limit: 'https://www.youtube.com/watch?v=abc')
         monkeypatch.setattr(youtube, '_extract_info', lambda url: _YDL_INFO)
